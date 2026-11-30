@@ -55,8 +55,8 @@ export async function GET(
   }
 
   if (type === "reviews") {
-    const [items, total] = await Promise.all([
-      prisma.review.findMany({
+    const [rawItems, total] = await Promise.all([
+      prisma.manufacturerReview.findMany({
         where: { manufacturerId: manufacturer.id },
         skip,
         take,
@@ -66,18 +66,20 @@ export async function GET(
           rating: true,
           comment: true,
           createdAt: true,
-          user: { select: { id: true, name: true, image: true } },
+          user: {
+            select: { id: true, name: true, image: true },
+          },
         },
       }),
-      prisma.review.count({
+      prisma.manufacturerReview.count({
         where: { manufacturerId: manufacturer.id },
       }),
     ]);
 
-    const mapped = items.map((r) => ({ ...r, buyer: r.user }));
+    const items = rawItems.map((r) => ({ ...r, buyer: r.user }));
 
     return NextResponse.json(
-      { items: mapped, total, hasMore: skip + mapped.length < total },
+      { items, total, hasMore: skip + items.length < total },
       {
         headers: {
           "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",

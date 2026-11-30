@@ -1,4 +1,3 @@
-
 // src/app/manufacturers/[slug]/page.tsx
 
 import { cache } from "react";
@@ -7,6 +6,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import ManufacturerProfileClient from "./ManufacturerProfileClient";
+
+export const revalidate = 300;
 
 const SITE_URL = "https://www.theindiaorigin.com";
 const SITE_NAME = "The India Origin";
@@ -17,25 +18,81 @@ interface PageProps {
 
 // Deduplicate the manufacturer query within the same request.
 const getManufacturer = cache(async (slug: string) => {
-  return prisma.manufacturer.findUnique({
+  const manufacturer = await prisma.manufacturer.findUnique({
     where: { slug },
-    include: {
-      location: true,
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      description: true,
+      logo: true,
+      bannerImage: true,
+      machineImages: true,
+      city: true,
+      addressLine: true,
+      pincode: true,
+      phone: true,
+      gstNumber: true,
+      yearEstablished: true,
+      factoryAreaSqFt: true,
+      rndEngineers: true,
+      responseTimeHours: true,
+      onTimeDispatchRate: true,
+      annualTurnover: true,
+      mainMarkets: true,
+      certifications: true,
+      isVerified: true,
+      badge: true,
+      location: {
+        select: {
+          state: true,
+        },
+      },
+      // Initial SEO-crawlable batch of products (6)
       products: {
         where: { isPublished: true },
-        include: {
-          category: true,
-        },
+        take: 6,
         orderBy: {
           createdAt: "desc",
+        },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          minPrice: true,
+          maxPrice: true,
+          moq: true,
+          unit: true,
+          images: true,
+          category: {
+            select: {
+              name: true,
+            },
+          },
         },
       },
       certificationsList: {
         where: { isVerified: true },
         orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          issuedBy: true,
+          certificateNo: true,
+          logo: true,
+          category: true,
+        },
       },
+      // Initial SEO-crawlable batch of reviews (5)
       reviews: {
-        include: {
+        take: 5,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          rating: true,
+          comment: true,
+          createdAt: true,
           user: {
             select: {
               id: true,
@@ -44,10 +101,29 @@ const getManufacturer = cache(async (slug: string) => {
             },
           },
         },
-        orderBy: { createdAt: "desc" },
       },
     },
   });
+
+  if (!manufacturer) return null;
+
+  const [totalProducts, reviewAgg] = await Promise.all([
+    prisma.product.count({
+      where: { manufacturerId: manufacturer.id, isPublished: true },
+    }),
+    prisma.review.aggregate({
+      where: { manufacturerId: manufacturer.id },
+      _count: { id: true },
+      _avg: { rating: true },
+    }),
+  ]);
+
+  return {
+    ...manufacturer,
+    totalProducts,
+    totalReviews: reviewAgg._count.id,
+    avgRating: reviewAgg._avg.rating || 0,
+  };
 });
 
 function cleanText(value: string | null | undefined, maxLength = 160) {
@@ -87,34 +163,26 @@ export async function generateMetadata({
   const state = cleanText(manufacturer.location?.state, 60);
 
   const location = [city, state].filter(Boolean).join(", ");
-const descriptionText = cleanText(
-  manufacturer.description,
-  160
-);
+  const descriptionText = cleanText(manufacturer.description, 160);
 
-const title = location
-  ? `${name} - Manufacturer in ${location} | The India Origin`
-  : `${name} - Manufacturer in India | The India Origin`;
+  const title = location
+    ? `${name} - Manufacturer in ${location} | The India Origin`
+    : `${name} - Manufacturer in India | The India Origin`;
 
-const description = descriptionText
-  ? descriptionText
-  : `Explore ${name}, its products, manufacturing capabilities and company information${location ? ` in ${location}` : " in India"}. Connect directly with the manufacturer on The India Origin.`.slice(0, 160);
+  const description = descriptionText
+    ? descriptionText
+    : `Explore ${name}, its products, manufacturing capabilities and company information${location ? ` in ${location}` : " in India"}. Connect directly with the manufacturer on The India Origin.`.slice(0, 160);
 
-const canonicalUrl = `${SITE_URL}/manufacturers/${slug}`;
+  const canonicalUrl = `${SITE_URL}/manufacturers/${slug}`;
 
-  const image =
-    manufacturer.bannerImage ||
-    manufacturer.logo ||
-    undefined;
+  const image = manufacturer.bannerImage || manufacturer.logo || undefined;
 
   return {
     title,
     description,
-
     alternates: {
       canonical: canonicalUrl,
     },
-
     openGraph: {
       type: "website",
       locale: "en_IN",
@@ -122,23 +190,23 @@ const canonicalUrl = `${SITE_URL}/manufacturers/${slug}`;
       title,
       description,
       url: canonicalUrl,
-      ...(image ? {
-        images: [
-          {
-            url: image,
-            alt: `${name} manufacturer profile`,
-          },
-        ],
-      } : {}),
+      ...(image
+        ? {
+            images: [
+              {
+                url: image,
+                alt: `${name} manufacturer profile`,
+              },
+            ],
+          }
+        : {}),
     },
-
     twitter: {
       card: image ? "summary_large_image" : "summary",
       title,
       description,
       ...(image ? { images: [image] } : {}),
     },
-
     robots: {
       index: true,
       follow: true,
@@ -157,9 +225,7 @@ const canonicalUrl = `${SITE_URL}/manufacturers/${slug}`;
 // 2. MANUFACTURER PROFILE PAGE
 // ======================================================
 
-export default async function ManufacturerPage({
-  params,
-}: PageProps) {
+export default async function ManufacturerPage({ params }: PageProps) {
   const { slug } = await params;
 
   const manufacturer = await getManufacturer(slug);
@@ -176,13 +242,8 @@ export default async function ManufacturerPage({
     buyer: review.user,
   }));
 
-  const reviewCount = reviews.length;
-
-  const avgRating =
-    reviewCount > 0
-      ? reviews.reduce((total, review) => total + review.rating, 0) /
-        reviewCount
-      : 0;
+  const reviewCount = manufacturer.totalReviews;
+  const avgRating = manufacturer.avgRating;
 
   // Factory and company images.
   const mediaPhotos = [
@@ -195,83 +256,49 @@ export default async function ManufacturerPage({
   const formatMarketItem = (item: unknown): string => {
     if (typeof item === "object" && item !== null) {
       const value = item as Record<string, unknown>;
-
-      const region =
-        value.region ||
-        value.country ||
-        value.name ||
-        "";
-
-      const percentage =
-        value.percentage != null
-          ? ` (${value.percentage}%)`
-          : "";
-
+      const region = value.region || value.country || value.name || "";
+      const percentage = value.percentage != null ? ` (${value.percentage}%)` : "";
       return `${String(region)}${percentage}`.trim();
     }
-
     return String(item || "").trim();
   };
 
   let mainMarketsList: string[] = [];
 
   if (Array.isArray(manufacturer.mainMarkets)) {
-    mainMarketsList = manufacturer.mainMarkets
-      .map(formatMarketItem)
-      .filter(Boolean);
+    mainMarketsList = manufacturer.mainMarkets.map(formatMarketItem).filter(Boolean);
   } else if (typeof manufacturer.mainMarkets === "string") {
     try {
       const parsed = JSON.parse(manufacturer.mainMarkets);
-
       if (Array.isArray(parsed)) {
-        mainMarketsList = parsed
-          .map(formatMarketItem)
-          .filter(Boolean);
+        mainMarketsList = parsed.map(formatMarketItem).filter(Boolean);
       } else if (parsed && typeof parsed === "object") {
         mainMarketsList = [formatMarketItem(parsed)];
       }
     } catch {
-      mainMarketsList = manufacturer.mainMarkets
-        ? [manufacturer.mainMarkets]
-        : [];
+      mainMarketsList = manufacturer.mainMarkets ? [manufacturer.mainMarkets] : [];
     }
   }
 
-// ======================================================
+  // ======================================================
   // 3. ORGANIZATION STRUCTURED DATA
   // ======================================================
 
   const organizationSchema = {
     "@context": "https://schema.org",
     "@type": "Organization",
-
     "@id": `${canonicalUrl}#organization`,
-
     name: manufacturer.name,
     url: canonicalUrl,
-
     ...(manufacturer.description
       ? { description: cleanText(manufacturer.description, 500) }
       : {}),
-
-    ...(manufacturer.logo
-      ? { logo: manufacturer.logo }
-      : {}),
-
-    ...(manufacturer.bannerImage
-      ? { image: manufacturer.bannerImage }
-      : {}),
-
+    ...(manufacturer.logo ? { logo: manufacturer.logo } : {}),
+    ...(manufacturer.bannerImage ? { image: manufacturer.bannerImage } : {}),
     ...(manufacturer.yearEstablished
-      ? {
-          foundingDate: `${manufacturer.yearEstablished}`,
-        }
+      ? { foundingDate: `${manufacturer.yearEstablished}` }
       : {}),
-
-    ...(manufacturer.phone
-      ? { telephone: manufacturer.phone }
-      : {}),
-
+    ...(manufacturer.phone ? { telephone: manufacturer.phone } : {}),
     address: {
       "@type": "PostalAddress",
       streetAddress: manufacturer.addressLine,
@@ -280,7 +307,6 @@ export default async function ManufacturerPage({
       postalCode: manufacturer.pincode,
       addressCountry: "IN",
     },
-
     ...(reviewCount > 0
       ? {
           aggregateRating: {
@@ -303,30 +329,25 @@ export default async function ManufacturerPage({
               bestRating: 5,
               worstRating: 1,
             },
-            ...(rev.comment
-              ? { reviewBody: cleanText(rev.comment, 300) }
-              : {}),
+            ...(rev.comment ? { reviewBody: cleanText(rev.comment, 300) } : {}),
           })),
         }
       : {}),
-
     ...(manufacturer.certificationsList.length > 0
       ? {
-          hasCredential: manufacturer.certificationsList.map(
-            (cert) => ({
-              "@type": "EducationalOccupationalCredential",
-              name: cert.name,
-              credentialCategory: "Certification",
-              ...(cert.issuedBy
-                ? {
-                    recognizedBy: {
-                      "@type": "Organization",
-                      name: cert.issuedBy,
-                    },
-                  }
-                : {}),
-            })
-          ),
+          hasCredential: manufacturer.certificationsList.map((cert) => ({
+            "@type": "EducationalOccupationalCredential",
+            name: cert.name,
+            credentialCategory: "Certification",
+            ...(cert.issuedBy
+              ? {
+                  recognizedBy: {
+                    "@type": "Organization",
+                    name: cert.issuedBy,
+                  },
+                }
+              : {}),
+          })),
         }
       : {}),
   };
@@ -338,7 +359,6 @@ export default async function ManufacturerPage({
   const breadcrumbSchema = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
-
     itemListElement: [
       {
         "@type": "ListItem",
@@ -394,20 +414,14 @@ export default async function ManufacturerPage({
           <li aria-hidden="true">/</li>
 
           <li>
-            <Link
-              href="/manufacturers"
-              className="hover:text-orange-600"
-            >
+            <Link href="/manufacturers" className="hover:text-orange-600">
               Manufacturers
             </Link>
           </li>
 
           <li aria-hidden="true">/</li>
 
-          <li
-            aria-current="page"
-            className="font-semibold text-gray-900"
-          >
+          <li aria-current="page" className="font-semibold text-gray-900">
             {manufacturer.name}
           </li>
         </ol>
@@ -420,13 +434,9 @@ export default async function ManufacturerPage({
           reviews,
           mainMarketsList,
           mediaPhotos,
-
           reviewStats: {
             reviewCount,
             avgRating,
-
-            // Do not invent separate service/shipping/quality
-            // ratings from the overall rating.
             avgService: 0,
             avgShipping: 0,
             avgQuality: 0,

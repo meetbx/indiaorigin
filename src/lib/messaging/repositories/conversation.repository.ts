@@ -12,6 +12,7 @@ export const conversationRepository = {
       orderBy: { lastMessageAt: "desc" },
       select: {
         id: true,
+        manufacturerId: true,
         lastMessageAt: true,
         lastMessageSeq: true,
         manufacturer: {

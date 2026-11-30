@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -19,26 +18,17 @@ import {
   Building2,
   Globe,
   Award,
+  Package,
   Copy,
   Layers,
   Send,
   Image as ImageIcon,
-  Loader2,
 } from "lucide-react";
+import InquiryModal from "./InquiryModal";
 import BadgeDisplay from "@/components/marketplace/BadgeDisplay";
 import { ProductCard } from "@/components/marketplace/ProductGrid";
-import { Product } from "@/types/marketplace";
-
+import dynamic from "next/dynamic";
 const InquiryModal = dynamic(() => import("./InquiryModal"), { ssr: false });
-
-function optimizeCloudinaryUrl(url: string, width: number): string {
-  if (!url || !url.includes("res.cloudinary.com") || !url.includes("/image/upload/")) return url;
-  const marker = "/image/upload/";
-  const markerIndex = url.indexOf(marker);
-  const afterUpload = url.slice(markerIndex + marker.length);
-  if (/^(?:[^/]*,)*(?:f_auto|q_auto|w_\d+|c_limit)(?:,|\/)/.test(afterUpload)) return url;
-  return `${url.slice(0, markerIndex + marker.length)}f_auto,q_auto,w_${width},c_limit/${afterUpload}`;
-}
 
 interface Props {
   manufacturer: any;
@@ -50,7 +40,7 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
   // Navigation State
   const [activeTab, setActiveTab] = useState<"home" | "products" | "profile">("profile");
   const [profileSubTab, setProfileSubTab] = useState<"overview" | "capability" | "certifications">("overview");
-  const [certFilter] = useState<string>("All");
+  const [certFilter, setCertFilter] = useState<string>("All");
 
   // Interaction State
   const [isFavorited, setIsFavorited] = useState(false);
@@ -59,35 +49,16 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(0);
   const [copiedCertId, setCopiedCertId] = useState<string | null>(null);
 
-  // Products State (starts with SSR initial 6, loads more on scroll / button)
-  const initialProducts = manufacturer.products || [];
-  const totalProductsCount = manufacturer.totalProducts ?? initialProducts.length;
-  const [productsList, setProductsList] = useState<any[]>(initialProducts);
-  const [hasMoreProducts, setHasMoreProducts] = useState<boolean>(
-    initialProducts.length < totalProductsCount
-  );
-  const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(false);
-  const productsAutoLoadedRef = useRef<boolean>(false);
-  const productSectionRef = useRef<HTMLElement | null>(null);
-
-  // Reviews State (starts with SSR initial 5, loads more on scroll / button)
-  const initialReviews = manufacturer.reviews || [];
-  const totalReviewsCount = manufacturer.reviewStats?.reviewCount ?? initialReviews.length;
-  const [reviewsList, setReviewsList] = useState<any[]>(initialReviews);
-  const [hasMoreReviews, setHasMoreReviews] = useState<boolean>(
-    initialReviews.length < totalReviewsCount
-  );
-  const [isLoadingReviews, setIsLoadingReviews] = useState<boolean>(false);
-  const [showAllReviews, setShowAllReviews] = useState<boolean>(false);
-  const [isReviewFormOpen, setIsReviewFormOpen] = useState<boolean>(false);
-  const [userRating, setUserRating] = useState<number>(5);
-  const [hoverRating, setHoverRating] = useState<number>(0);
-  const [userComment, setUserComment] = useState<string>("");
-  const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
-  const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
-  const reviewsAutoLoadedRef = useRef<boolean>(false);
-  const reviewsSectionRef = useRef<HTMLElement | null>(null);
+// Reviews State
+const [reviewsList, setReviewsList] = useState<any[]>(manufacturer.reviews || []);
+const [showAllReviews, setShowAllReviews] = useState<boolean>(false);
+const [isReviewFormOpen, setIsReviewFormOpen] = useState<boolean>(false);
+const [userRating, setUserRating] = useState<number>(5);
+const [hoverRating, setHoverRating] = useState<number>(0);
+const [userComment, setUserComment] = useState<string>("");
+const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
+const [reviewError, setReviewError] = useState<string | null>(null);
+const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
 
   // Modals
   const [isInquiryOpen, setIsInquiryOpen] = useState(false);
@@ -103,15 +74,12 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
   const certsList = manufacturer.certificationsList || [];
   const stringCerts = manufacturer.certifications || [];
 
-  // Dynamically calculate stats from reviewsList + server totals
-  const reviewCount = Math.max(totalReviewsCount, reviewsList.length);
+  // Dynamically calculate stats from reviewsList
+  const reviewCount = reviewsList.length;
   const avgRating =
-    manufacturer.reviewStats?.avgRating > 0
-      ? manufacturer.reviewStats.avgRating
-      : reviewsList.length > 0
-      ? reviewsList.reduce((acc: number, r: any) => acc + r.rating, 0) / reviewsList.length
+    reviewCount > 0
+      ? reviewsList.reduce((acc: number, r: any) => acc + r.rating, 0) / reviewCount
       : 0;
-
   const reviewStats = {
     reviewCount,
     avgRating,
@@ -125,88 +93,6 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
     if (certFilter === "All") return true;
     return c.category === certFilter;
   });
-
-  const loadMoreProducts = useCallback(async () => {
-    if (isLoadingProducts || !hasMoreProducts) return;
-    setIsLoadingProducts(true);
-    try {
-      const res = await fetch(
-        `/api/manufacturers/${manufacturer.slug}/catalog?type=products&skip=${productsList.length}&take=6`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setProductsList((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const fresh = (data.items || []).filter((p: any) => !existingIds.has(p.id));
-          return [...prev, ...fresh];
-        });
-        setHasMoreProducts(Boolean(data.hasMore));
-      }
-    } finally {
-      setIsLoadingProducts(false);
-    }
-  }, [isLoadingProducts, hasMoreProducts, manufacturer.slug, productsList.length]);
-
-  const loadMoreReviews = useCallback(async () => {
-    if (isLoadingReviews || !hasMoreReviews) return;
-    setIsLoadingReviews(true);
-    try {
-      const res = await fetch(
-        `/api/manufacturers/${manufacturer.slug}/catalog?type=reviews&skip=${reviewsList.length}&take=10`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setReviewsList((prev) => {
-          const existingIds = new Set(prev.map((r) => r.id));
-          const fresh = (data.items || []).filter((r: any) => !existingIds.has(r.id));
-          return [...prev, ...fresh];
-        });
-        setHasMoreReviews(Boolean(data.hasMore));
-      }
-    } finally {
-      setIsLoadingReviews(false);
-    }
-  }, [isLoadingReviews, hasMoreReviews, manufacturer.slug, reviewsList.length]);
-
-  // Load next product batch when Product Catalog approaches viewport
-  useEffect(() => {
-    const el = productSectionRef.current;
-    if (!el || !hasMoreProducts || productsAutoLoadedRef.current) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !productsAutoLoadedRef.current) {
-          productsAutoLoadedRef.current = true;
-          loadMoreProducts();
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "300px" }
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasMoreProducts, loadMoreProducts]);
-
-  // Load remaining reviews when Buyer Reviews approaches viewport
-  useEffect(() => {
-    const el = reviewsSectionRef.current;
-    if (!el || !hasMoreReviews || reviewsAutoLoadedRef.current) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !reviewsAutoLoadedRef.current) {
-          reviewsAutoLoadedRef.current = true;
-          loadMoreReviews();
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "300px" }
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasMoreReviews, loadMoreReviews]);
 
   // Action Handlers
   const handleChatNow = () => {
@@ -291,12 +177,6 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
     }
   };
 
-  const displayedProducts = storeSearch.trim()
-    ? productsList.filter((p) =>
-        p.name?.toLowerCase().includes(storeSearch.trim().toLowerCase())
-      )
-    : productsList;
-
   return (
     <div className="min-h-screen bg-[#F4F6F9] text-gray-900 pb-24 lg:pb-12">
       {/* ========================================================= */}
@@ -359,7 +239,7 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
             <div className="flex items-start gap-3">
               {manufacturer.logo ? (
                 <img
-                  src={optimizeCloudinaryUrl(manufacturer.logo, 160)}
+                  src={manufacturer.logo}
                   alt={manufacturer.name}
                   className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl border border-gray-200 bg-white shrink-0"
                 />
@@ -464,7 +344,7 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
                   : "border-transparent text-gray-600 hover:text-gray-900"
               }`}
             >
-              Products ({totalProductsCount})
+              Products ({manufacturer.products.length})
             </button>
             <button
               onClick={() => setActiveTab("profile")}
@@ -527,7 +407,7 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
               <section className="bg-white p-4 sm:rounded-2xl border border-gray-200 shadow-sm space-y-3">
                 <div className="relative rounded-xl overflow-hidden bg-slate-900 aspect-video max-h-[380px] flex items-center justify-center">
                   <img
-                    src={optimizeCloudinaryUrl(photos[selectedPhotoIndex], 960)}
+                    src={photos[selectedPhotoIndex]}
                     alt={`Factory photo ${selectedPhotoIndex + 1}`}
                     className="w-full h-full object-cover"
                   />
@@ -546,26 +426,19 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
                   </div>
                 </div>
 
-                {photos.length > 1 && (
-                  <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-                    {photos.map((imgUrl, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setSelectedPhotoIndex(idx)}
-                        className={`w-20 h-14 rounded-lg overflow-hidden border-2 shrink-0 transition ${
-                          selectedPhotoIndex === idx ? "border-[#FF5500]" : "border-transparent opacity-70 hover:opacity-100"
-                        }`}
-                      >
-                        <img
-                          src={optimizeCloudinaryUrl(imgUrl, 160)}
-                          alt={`Thumb ${idx + 1}`}
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+                  {photos.map((imgUrl, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setSelectedPhotoIndex(idx)}
+                      className={`w-20 h-14 rounded-lg overflow-hidden border-2 shrink-0 transition ${
+                        selectedPhotoIndex === idx ? "border-[#FF5500]" : "border-transparent opacity-70 hover:opacity-100"
+                      }`}
+                    >
+                      <img src={imgUrl} alt={`Thumb ${idx + 1}`} className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
               </section>
             )}
 
@@ -733,9 +606,8 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
                               </h3>
                               {cert.logo ? (
                                 <img
-                                  src={optimizeCloudinaryUrl(cert.logo, 100)}
+                                  src={cert.logo}
                                   alt={cert.name}
-                                  loading="lazy"
                                   className="h-6 w-auto max-w-[40px] object-contain shrink-0"
                                 />
                               ) : (
@@ -795,80 +667,45 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
                 </section>
               )}
 
-            {/* ========================================================= */}
-            {/* 12. PRODUCTS TAB                                           */}
-            {/* ========================================================= */}
-            {totalProductsCount > 0 && (
-              <section
-                ref={productSectionRef}
-                className="bg-white p-4 sm:rounded-2xl border border-gray-200 shadow-sm mt-2 sm:mt-4 space-y-4"
-              >
-                <h2 className="text-sm sm:text-base font-extrabold text-gray-900 uppercase tracking-wider">
-                  Product Catalog ({totalProductsCount})
-                </h2>
+{/* ========================================================= */}
+{/* 12. PRODUCTS TAB                                           */}
+{/* ========================================================= */}
+{manufacturer.products?.length > 0 && (
+  <section className="bg-white p-4 sm:rounded-2xl border border-gray-200 shadow-sm mt-2 sm:mt-4 space-y-4">
+    <h2 className="text-sm sm:text-base font-extrabold text-gray-900 uppercase tracking-wider">
+      Product Catalog ({manufacturer.products.length})
+    </h2>
 
-                {displayedProducts.length > 0 ? (
-                  <>
-                    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
-                      {displayedProducts.map((product: any, index: number) => {
-                        const enrichedProduct = {
-                          ...product,
-                          slug: product.slug || product.id,
-                          minPrice: Number(product.minPrice) || 0,
-                          maxPrice: Number(product.maxPrice) || 0,
-                          moq: product.moq ?? 1,
-                          unit: product.unit || "Piece",
-                          images: Array.isArray(product.images) ? product.images : [],
-                          manufacturer: {
-                            ...manufacturer,
-                            ...(product.manufacturer || {}),
-                          },
-                        } as Product;
+    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+      {manufacturer.products.map((product: any, index: number) => {
+        const enrichedProduct = {
+          ...product,
+          minPrice: Number(product.minPrice) || 0,
+          maxPrice: Number(product.maxPrice) || 0,
+          moq: product.moq ?? "",
+          images: Array.isArray(product.images) ? product.images : [],
+          manufacturer: {
+            ...manufacturer,
+            ...(product.manufacturer || {}),
+          },
+        };
 
-                        return (
-                          <ProductCard
-                            key={product.id}
-                            product={enrichedProduct}
-                            preload={index === 0}
-                          />
-                        );
-                      })}
-                    </div>
+        return (
+          <ProductCard
+            key={product.id}
+            product={enrichedProduct}
+            preload={index === 0}
+          />
+        );
+      })}
+    </div>
+  </section>
+)}
 
-                    {hasMoreProducts && !storeSearch.trim() && (
-                      <div className="pt-2 text-center">
-                        <button
-                          type="button"
-                          onClick={loadMoreProducts}
-                          disabled={isLoadingProducts}
-                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-60 text-xs font-bold text-gray-800 transition shadow-xs"
-                        >
-                          {isLoadingProducts ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading products...
-                            </>
-                          ) : (
-                            `Load More Products (${totalProductsCount - productsList.length} remaining)`
-                          )}
-                        </button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="text-center py-8 text-gray-500 text-xs">
-                    No products currently listed for this manufacturer.
-                  </div>
-                )}
-              </section>
-            )}
-
-            {/* ========================================================= */}
+          {/* ========================================================= */}
             {/* 9. REVIEWS SECTION & COLLAPSIBLE REVIEW FORM               */}
             {/* ========================================================= */}
-            <section
-              ref={reviewsSectionRef}
-              className="bg-white p-4 sm:p-6 sm:rounded-2xl border border-gray-200 shadow-sm space-y-4"
-            >
+            <section className="bg-white p-4 sm:p-6 sm:rounded-2xl border border-gray-200 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base sm:text-lg font-bold text-gray-900">Buyer Reviews</h2>
@@ -1077,24 +914,16 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
                   </div>
 
                   {/* Show More / Show Less Button */}
-                  {(reviewsList.length > 3 || hasMoreReviews) && (
+                  {reviewsList.length > 3 && (
                     <div className="pt-1 text-center">
                       <button
                         type="button"
-                        onClick={async () => {
-                          if (!showAllReviews && hasMoreReviews) {
-                            await loadMoreReviews();
-                          }
-                          setShowAllReviews((prev) => !prev);
-                        }}
-                        disabled={isLoadingReviews}
+                        onClick={() => setShowAllReviews((prev) => !prev)}
                         className="w-full sm:w-auto px-4 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-bold text-gray-700 transition"
                       >
-                        {isLoadingReviews
-                          ? "Loading reviews..."
-                          : showAllReviews
+                        {showAllReviews
                           ? "Show fewer reviews"
-                          : `Show more reviews (${reviewStats.reviewCount - 3} more)`}
+                          : `Show more reviews (${reviewsList.length - 3} more)`}
                       </button>
                     </div>
                   )}

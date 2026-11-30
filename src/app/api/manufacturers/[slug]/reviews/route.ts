@@ -1,5 +1,41 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+
+
+export async function GET(
+  req: Request,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await params;
+    const url = new URL(req.url);
+    const page = Math.max(1, Number(url.searchParams.get("page") || 1));
+    const limit = Math.min(20, Math.max(1, Number(url.searchParams.get("limit") || 5)));
+    const manufacturer = await prisma.manufacturer.findUnique({
+      where: { slug }, select: { id: true },
+    });
+    if (!manufacturer) return NextResponse.json({ error: "Manufacturer not found." }, { status: 404 });
+
+    const [reviews, total] = await Promise.all([
+      prisma.manufacturerReview.findMany({
+        where: { manufacturerId: manufacturer.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { user: { select: { id: true, name: true, image: true } } },
+      }),
+      prisma.manufacturerReview.count({ where: { manufacturerId: manufacturer.id } }),
+    ]);
+    return NextResponse.json({
+      reviews: reviews.map((review) => ({ ...review, buyer: review.user })),
+      total, page, hasMore: page * limit < total,
+    }, { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" } });
+  } catch (error) {
+    console.error("Failed to load manufacturer reviews:", error);
+    return NextResponse.json({ error: "Failed to load reviews." }, { status: 500 });
+  }
+}
+
 // Optional: uncomment if you want to attach logged-in NextAuth user
 // import { getServerSession } from "next-auth";
 // import { authOptions } from "@/lib/auth";

@@ -11,6 +11,10 @@ import ManufacturerProfileClient from "./ManufacturerProfileClient";
 const SITE_URL = "https://www.theindiaorigin.com";
 const SITE_NAME = "The India Origin";
 
+// Public manufacturer profiles are safe to cache. ISR avoids repeating the
+// full Prisma render for every visitor; updates may take up to 5 minutes.
+export const revalidate = 300;
+
 interface PageProps {
   params: Promise<{ slug: string }>;
 }
@@ -23,18 +27,21 @@ const getManufacturer = cache(async (slug: string) => {
       location: true,
       products: {
         where: { isPublished: true },
+        take: 6,
         include: {
           category: true,
         },
-        orderBy: {
-          createdAt: "desc",
-        },
+        orderBy: [
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
       },
       certificationsList: {
         where: { isVerified: true },
         orderBy: { createdAt: "asc" },
       },
       reviews: {
+        take: 5,
         include: {
           user: {
             select: {
@@ -44,7 +51,10 @@ const getManufacturer = cache(async (slug: string) => {
             },
           },
         },
-        orderBy: { createdAt: "desc" },
+        orderBy: [
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
       },
     },
   });
@@ -168,6 +178,19 @@ export default async function ManufacturerPage({
     notFound();
   }
 
+  // Keep the HTML payload small while retaining exact totals and rating data.
+  // Only the first six products and five reviews are sent with the initial page.
+  const [productCount, reviewAggregate] = await Promise.all([
+    prisma.product.count({
+      where: { manufacturerId: manufacturer.id, isPublished: true },
+    }),
+    prisma.manufacturerReview.aggregate({
+      where: { manufacturerId: manufacturer.id },
+      _count: { _all: true },
+      _avg: { rating: true },
+    }),
+  ]);
+
   const canonicalUrl = `${SITE_URL}/manufacturers/${manufacturer.slug}`;
 
   // Map database review user to frontend buyer property.
@@ -176,13 +199,8 @@ export default async function ManufacturerPage({
     buyer: review.user,
   }));
 
-  const reviewCount = reviews.length;
-
-  const avgRating =
-    reviewCount > 0
-      ? reviews.reduce((total, review) => total + review.rating, 0) /
-        reviewCount
-      : 0;
+  const reviewCount = reviewAggregate._count._all;
+  const avgRating = reviewAggregate._avg.rating || 0;
 
   // Factory and company images.
   const mediaPhotos = [
@@ -363,6 +381,7 @@ export default async function ManufacturerPage({
 
   return (
     <>
+      <link rel="preconnect" href="https://res.cloudinary.com" crossOrigin="anonymous" />
       {/* JSON-LD: Organization */}
       <script
         type="application/ld+json"
@@ -379,45 +398,14 @@ export default async function ManufacturerPage({
         }}
       />
 
-      {/* Visible breadcrumb navigation */}
-      <nav
-        aria-label="Breadcrumb"
-        className="max-w-6xl mx-auto px-4 py-3 text-xs text-gray-500"
-      >
-        <ol className="flex flex-wrap items-center gap-2">
-          <li>
-            <Link href="/" className="hover:text-orange-600">
-              Home
-            </Link>
-          </li>
-
-          <li aria-hidden="true">/</li>
-
-          <li>
-            <Link
-              href="/manufacturers"
-              className="hover:text-orange-600"
-            >
-              Manufacturers
-            </Link>
-          </li>
-
-          <li aria-hidden="true">/</li>
-
-          <li
-            aria-current="page"
-            className="font-semibold text-gray-900"
-          >
-            {manufacturer.name}
-          </li>
-        </ol>
-      </nav>
 
       {/* Manufacturer profile */}
       <ManufacturerProfileClient
         manufacturer={{
           ...manufacturer,
           reviews,
+          productCount,
+          reviewCount,
           mainMarketsList,
           mediaPhotos,
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -24,10 +25,39 @@ import {
   Send,
   Image as ImageIcon,
 } from "lucide-react";
-import InquiryModal from "./InquiryModal";
 import BadgeDisplay from "@/components/marketplace/BadgeDisplay";
-import { ProductCard } from "@/components/marketplace/ProductGrid";
 
+// Keep rarely-used and catalog-only code out of the initial profile bundle.
+const InquiryModal = dynamic(() => import("./InquiryModal"), {
+  ssr: false,
+  loading: () => null,
+});
+const ProductCard = dynamic(
+  () => import("@/components/marketplace/ProductGrid").then((mod) => mod.ProductCard),
+  { loading: () => <div className="min-h-56 rounded-xl bg-slate-100 animate-pulse" /> }
+);
+
+/**
+ * Ask Cloudinary to deliver correctly-sized, modern, compressed images.
+ * Existing Cloudinary transformations are preserved except f/q/w/c, which
+ * are deliberately replaced for this display size. Non-Cloudinary URLs pass
+ * through unchanged.
+ */
+function cloudinaryImage(url: string | undefined, width: number): string {
+  if (!url) return "";
+  const marker = "/upload/";
+  const markerIndex = url.indexOf(marker);
+  if (markerIndex === -1 || !url.includes("res.cloudinary.com")) return url;
+
+  const prefix = url.slice(0, markerIndex + marker.length);
+  const path = url.slice(markerIndex + marker.length);
+  const segments = path.split("/");
+  const firstSegmentIsTransform = /^(f_|q_|w_|h_|c_|dpr_|e_|fl_)/.test(segments[0]);
+  const existing = firstSegmentIsTransform ? segments.shift()!.split(",") : [];
+  const keep = existing.filter((part) => !/^(f_|q_|w_|c_)/.test(part));
+  const transforms = ["f_auto", "q_auto", `w_${width}`, "c_limit", ...keep].join(",");
+  return `${prefix}${transforms}/${segments.join("/")}`;
+}
 
 interface Props {
   manufacturer: any;
@@ -50,7 +80,13 @@ export default function ManufacturerProfileClient({ manufacturer }: Props) {
 
 // Reviews State
 const [reviewsList, setReviewsList] = useState<any[]>(manufacturer.reviews || []);
+const [reviewsPage, setReviewsPage] = useState(1);
+const [reviewTotalCount, setReviewTotalCount] = useState<number>(Number(manufacturer.reviewCount ?? (manufacturer.reviews || []).length));
+const [isLoadingReviews, setIsLoadingReviews] = useState(false);
 const [showAllReviews, setShowAllReviews] = useState<boolean>(false);
+const [productsList, setProductsList] = useState<any[]>(manufacturer.products || []);
+const [productsPage, setProductsPage] = useState(1);
+const [isLoadingProducts, setIsLoadingProducts] = useState(false);
 const [isReviewFormOpen, setIsReviewFormOpen] = useState<boolean>(false);
 const [userRating, setUserRating] = useState<number>(5);
 const [hoverRating, setHoverRating] = useState<number>(0);
@@ -74,11 +110,14 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
   const stringCerts = manufacturer.certifications || [];
 
   // Dynamically calculate stats from reviewsList
-  const reviewCount = reviewsList.length;
-  const avgRating =
-    reviewCount > 0
-      ? reviewsList.reduce((acc: number, r: any) => acc + r.rating, 0) / reviewCount
-      : 0;
+  const reviewCount = reviewTotalCount;
+  const avgRating = Number(
+    manufacturer.reviewStats?.avgRating ??
+    (reviewsList.length > 0
+      ? reviewsList.reduce((acc: number, r: any) => acc + r.rating, 0) / reviewsList.length
+      : 0)
+  );
+  const productCount = Number(manufacturer.productCount ?? productsList.length);
   const reviewStats = {
     reviewCount,
     avgRating,
@@ -137,6 +176,44 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
     }
   };
 
+  const loadMoreProducts = async () => {
+    if (isLoadingProducts || productsList.length >= productCount) return;
+    setIsLoadingProducts(true);
+    try {
+      const nextPage = productsPage + 1;
+      const response = await fetch(
+        `/api/manufacturers/${encodeURIComponent(manufacturer.slug)}/catalog?type=products&page=${nextPage}&limit=6`
+      );
+      if (!response.ok) throw new Error("Unable to load more products");
+      const data = await response.json();
+      setProductsList((current) => [...current, ...(data.items || [])]);
+      setProductsPage(nextPage);
+    } catch (error) {
+      console.error("Manufacturer products pagination failed:", error);
+    } finally {
+      setIsLoadingProducts(false);
+    }
+  };
+
+  const loadMoreReviews = async () => {
+    if (isLoadingReviews || reviewsList.length >= reviewCount) return;
+    setIsLoadingReviews(true);
+    try {
+      const nextPage = reviewsPage + 1;
+      const response = await fetch(
+        `/api/manufacturers/${encodeURIComponent(manufacturer.slug)}/catalog?type=reviews&page=${nextPage}&limit=5`
+      );
+      if (!response.ok) throw new Error("Unable to load more reviews");
+      const data = await response.json();
+      setReviewsList((current) => [...current, ...(data.items || [])]);
+      setReviewsPage(nextPage);
+    } catch (error) {
+      console.error("Manufacturer reviews pagination failed:", error);
+    } finally {
+      setIsLoadingReviews(false);
+    }
+  };
+
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     setReviewError(null);
@@ -164,6 +241,7 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
       }
 
       setReviewsList((prev) => [data.review, ...prev]);
+      setReviewTotalCount((count) => count + 1);
       setUserComment("");
       setUserRating(5);
       setReviewSuccess(true);
@@ -238,8 +316,12 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
             <div className="flex items-start gap-3">
               {manufacturer.logo ? (
                 <img
-                  src={manufacturer.logo}
-                  alt={manufacturer.name}
+                  src={cloudinaryImage(manufacturer.logo, 192)}
+                  alt={`${manufacturer.name} logo`}
+                  width={80}
+                  height={80}
+                  loading="eager"
+                  decoding="async"
                   className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl border border-gray-200 bg-white shrink-0"
                 />
               ) : (
@@ -343,7 +425,7 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
                   : "border-transparent text-gray-600 hover:text-gray-900"
               }`}
             >
-              Products ({manufacturer.products.length})
+              Products ({productCount})
             </button>
             <button
               onClick={() => setActiveTab("profile")}
@@ -406,8 +488,13 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
               <section className="bg-white p-4 sm:rounded-2xl border border-gray-200 shadow-sm space-y-3">
                 <div className="relative rounded-xl overflow-hidden bg-slate-900 aspect-video max-h-[380px] flex items-center justify-center">
                   <img
-                    src={photos[selectedPhotoIndex]}
+                    src={cloudinaryImage(photos[selectedPhotoIndex], 1280)}
                     alt={`Factory photo ${selectedPhotoIndex + 1}`}
+                    width={1280}
+                    height={720}
+                    loading={selectedPhotoIndex === 0 ? "eager" : "lazy"}
+                    fetchPriority={selectedPhotoIndex === 0 ? "high" : "auto"}
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
 
@@ -434,7 +521,16 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
                         selectedPhotoIndex === idx ? "border-[#FF5500]" : "border-transparent opacity-70 hover:opacity-100"
                       }`}
                     >
-                      <img src={imgUrl} alt={`Thumb ${idx + 1}`} className="w-full h-full object-cover" />
+                      <img
+                        src={cloudinaryImage(imgUrl, 240)}
+                        alt={`Factory photo thumbnail ${idx + 1}`}
+                        width={160}
+                        height={112}
+                        loading="lazy"
+                        fetchPriority="low"
+                        decoding="async"
+                        className="w-full h-full object-cover"
+                      />
                     </button>
                   ))}
                 </div>
@@ -669,14 +765,14 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
 {/* ========================================================= */}
 {/* 12. PRODUCTS TAB                                           */}
 {/* ========================================================= */}
-{manufacturer.products?.length > 0 && (
+{productCount > 0 && (
   <section className="bg-white p-4 sm:rounded-2xl border border-gray-200 shadow-sm mt-2 sm:mt-4 space-y-4">
     <h2 className="text-sm sm:text-base font-extrabold text-gray-900 uppercase tracking-wider">
-      Product Catalog ({manufacturer.products.length})
+      Product Catalog ({productCount})
     </h2>
 
     <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
-      {manufacturer.products.map((product: any, index: number) => {
+      {productsList.map((product: any, index: number) => {
         const enrichedProduct = {
           ...product,
           minPrice: Number(product.minPrice) || 0,
@@ -698,6 +794,18 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
         );
       })}
     </div>
+    {productsList.length < productCount && (
+      <div className="text-center pt-1">
+        <button
+          type="button"
+          onClick={loadMoreProducts}
+          disabled={isLoadingProducts}
+          className="px-5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 disabled:opacity-60 text-xs font-bold text-gray-700"
+        >
+          {isLoadingProducts ? "Loading products..." : `Load more products (${productCount - productsList.length} remaining)`}
+        </button>
+      </div>
+    )}
   </section>
 )}
 
@@ -913,16 +1021,30 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
                   </div>
 
                   {/* Show More / Show Less Button */}
-                  {reviewsList.length > 3 && (
+                  {reviewCount > 3 && (
                     <div className="pt-1 text-center">
                       <button
                         type="button"
-                        onClick={() => setShowAllReviews((prev) => !prev)}
-                        className="w-full sm:w-auto px-4 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-bold text-gray-700 transition"
+                        onClick={() => {
+                          if (!showAllReviews) {
+                            setShowAllReviews(true);
+                            if (reviewsList.length < reviewCount) loadMoreReviews();
+                          } else if (reviewsList.length < reviewCount) {
+                            loadMoreReviews();
+                          } else {
+                            setShowAllReviews(false);
+                          }
+                        }}
+                        disabled={isLoadingReviews}
+                        className="w-full sm:w-auto px-4 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 disabled:opacity-60 text-xs font-bold text-gray-700 transition"
                       >
-                        {showAllReviews
-                          ? "Show fewer reviews"
-                          : `Show more reviews (${reviewsList.length - 3} more)`}
+                        {isLoadingReviews
+                          ? "Loading reviews..."
+                          : showAllReviews
+                            ? reviewsList.length < reviewCount
+                              ? `Load more reviews (${reviewCount - reviewsList.length} remaining)`
+                              : "Show fewer reviews"
+                            : `Show more reviews (${reviewCount - 3} more)`}
                       </button>
                     </div>
                   )}

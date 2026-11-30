@@ -27,8 +27,7 @@ import {
 import InquiryModal from "./InquiryModal";
 import BadgeDisplay from "@/components/marketplace/BadgeDisplay";
 import { ProductCard } from "@/components/marketplace/ProductGrid";
-import dynamic from "next/dynamic";
-const InquiryModal = dynamic(() => import("./InquiryModal"), { ssr: false });
+
 
 interface Props {
   manufacturer: any;

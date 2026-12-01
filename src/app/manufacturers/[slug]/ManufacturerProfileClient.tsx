@@ -26,38 +26,14 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import BadgeDisplay from "@/components/marketplace/BadgeDisplay";
+import { ProductCard } from "@/components/marketplace/ProductGrid";
+import { cloudinaryImage, cloudinarySrcSet } from "@/lib/cloudinary";
 
 // Keep rarely-used and catalog-only code out of the initial profile bundle.
 const InquiryModal = dynamic(() => import("./InquiryModal"), {
   ssr: false,
   loading: () => null,
 });
-const ProductCard = dynamic(
-  () => import("@/components/marketplace/ProductGrid").then((mod) => mod.ProductCard),
-  { loading: () => <div className="min-h-56 rounded-xl bg-slate-100 animate-pulse" /> }
-);
-
-/**
- * Ask Cloudinary to deliver correctly-sized, modern, compressed images.
- * Existing Cloudinary transformations are preserved except f/q/w/c, which
- * are deliberately replaced for this display size. Non-Cloudinary URLs pass
- * through unchanged.
- */
-function cloudinaryImage(url: string | undefined, width: number): string {
-  if (!url) return "";
-  const marker = "/upload/";
-  const markerIndex = url.indexOf(marker);
-  if (markerIndex === -1 || !url.includes("res.cloudinary.com")) return url;
-
-  const prefix = url.slice(0, markerIndex + marker.length);
-  const path = url.slice(markerIndex + marker.length);
-  const segments = path.split("/");
-  const firstSegmentIsTransform = /^(f_|q_|w_|h_|c_|dpr_|e_|fl_)/.test(segments[0]);
-  const existing = firstSegmentIsTransform ? segments.shift()!.split(",") : [];
-  const keep = existing.filter((part) => !/^(f_|q_|w_|c_)/.test(part));
-  const transforms = ["f_auto", "q_auto", `w_${width}`, "c_limit", ...keep].join(",");
-  return `${prefix}${transforms}/${segments.join("/")}`;
-}
 
 interface Props {
   manufacturer: any;
@@ -316,7 +292,7 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
             <div className="flex items-start gap-3">
               {manufacturer.logo ? (
                 <img
-                  src={cloudinaryImage(manufacturer.logo, 192)}
+                  src={cloudinaryImage(manufacturer.logo, 160, "auto:eco")}
                   alt={`${manufacturer.name} logo`}
                   width={80}
                   height={80}
@@ -488,7 +464,9 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
               <section className="bg-white p-4 sm:rounded-2xl border border-gray-200 shadow-sm space-y-3">
                 <div className="relative rounded-xl overflow-hidden bg-slate-900 aspect-video max-h-[380px] flex items-center justify-center">
                   <img
-                    src={cloudinaryImage(photos[selectedPhotoIndex], 1280)}
+                    src={cloudinaryImage(photos[selectedPhotoIndex], 720)}
+                    srcSet={cloudinarySrcSet(photos[selectedPhotoIndex], [480, 720, 960, 1280])}
+                    sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1152px) calc(100vw - 64px), 1088px"
                     alt={`Factory photo ${selectedPhotoIndex + 1}`}
                     width={1280}
                     height={720}
@@ -522,7 +500,7 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
                       }`}
                     >
                       <img
-                        src={cloudinaryImage(imgUrl, 240)}
+                        src={cloudinaryImage(imgUrl, 176, "auto:eco")}
                         alt={`Factory photo thumbnail ${idx + 1}`}
                         width={160}
                         height={112}
@@ -772,7 +750,7 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
     </h2>
 
     <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
-      {productsList.map((product: any, index: number) => {
+      {productsList.map((product: any) => {
         const enrichedProduct = {
           ...product,
           minPrice: Number(product.minPrice) || 0,
@@ -789,7 +767,6 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
           <ProductCard
             key={product.id}
             product={enrichedProduct}
-            preload={index === 0}
           />
         );
       })}

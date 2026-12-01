@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -490,6 +491,7 @@ model UserPreference {
 
   @@index([userId])
 }
+
 
 enum UserRole {
   BUYER

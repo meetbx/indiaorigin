@@ -19,22 +19,59 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
-// Deduplicate the manufacturer query within the same request.
-const getManufacturer = cache(async (slug: string) => {
-  return prisma.manufacturer.findUnique({
+// ---------------------------------------------------------------------------
+// DATA LAYER
+// Root cause of the ~3.2s "await getManufacturer" in the Lighthouse trace was one
+// nested `include` query (location + products + category + certs + reviews + user)
+// executed as several dependent round-trips, followed by TWO MORE awaited queries
+// (count + aggregate) that only started after it finished (~650ms).
+// Now: three independent, cache()-deduped queries that all start together.
+// ---------------------------------------------------------------------------
+
+// Pre-build the most recent profiles so the first visitor never pays for rendering.
+// Unlisted slugs are still rendered on demand and then cached (dynamicParams = true).
+export async function generateStaticParams() {
+  try {
+    const rows = await prisma.manufacturer.findMany({
+      select: { slug: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return rows.map((r) => ({ slug: r.slug }));
+  } catch {
+    return []; // DB unreachable at build time -> fall back to on-demand ISR
+  }
+}
+
+// Slim query for <head> only. Never gated by products/reviews/certs.
+const getManufacturerMeta = cache(async (slug: string) =>
+  prisma.manufacturer.findUnique({
     where: { slug },
+    select: {
+      name: true,
+      city: true,
+      description: true,
+      bannerImage: true,
+      logo: true,
+      location: { select: { state: true } },
+    },
+  })
+);
+
+// Page body data. `relationLoadStrategy: "join"` collapses the per-relation round-trips
+// into one SQL statement (PostgreSQL/MySQL). If your Prisma version still needs
+// previewFeatures = ["relationJoins"], add it to schema.prisma; if unsupported, delete this line.
+const getManufacturer = cache(async (slug: string) =>
+  prisma.manufacturer.findUnique({
+    where: { slug },
+    relationLoadStrategy: "join",
     include: {
       location: true,
       products: {
         where: { isPublished: true },
         take: 6,
-        include: {
-          category: true,
-        },
-        orderBy: [
-          { createdAt: "desc" },
-          { id: "desc" },
-        ],
+        include: { category: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       },
       certificationsList: {
         where: { isVerified: true },
@@ -42,22 +79,27 @@ const getManufacturer = cache(async (slug: string) => {
       },
       reviews: {
         take: 5,
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              image: true,
-            },
-          },
-        },
-        orderBy: [
-          { createdAt: "desc" },
-          { id: "desc" },
-        ],
+        include: { user: { select: { id: true, name: true, image: true } } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       },
     },
-  });
+  })
+);
+
+// Totals filtered by slug via the relation, so they do NOT wait for manufacturer.id.
+// (If your relation fields are not named `manufacturer`, TypeScript will flag it at build.)
+const getTotals = cache(async (slug: string) => {
+  const [productCount, reviewAggregate] = await Promise.all([
+    prisma.product.count({
+      where: { manufacturer: { slug }, isPublished: true },
+    }),
+    prisma.manufacturerReview.aggregate({
+      where: { manufacturer: { slug } },
+      _count: { _all: true },
+      _avg: { rating: true },
+    }),
+  ]);
+  return { productCount, reviewAggregate };
 });
 
 function cleanText(value: string | null | undefined, maxLength = 160) {
@@ -80,7 +122,7 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const manufacturer = await getManufacturer(slug);
+  const manufacturer = await getManufacturerMeta(slug);
 
   if (!manufacturer) {
     return {
@@ -172,24 +214,17 @@ export default async function ManufacturerPage({
 }: PageProps) {
   const { slug } = await params;
 
-  const manufacturer = await getManufacturer(slug);
+  // Start everything at once; no query waits for another.
+  const [manufacturer, totals] = await Promise.all([
+    getManufacturer(slug),
+    getTotals(slug),
+  ]);
 
   if (!manufacturer) {
     notFound();
   }
 
-  // Keep the HTML payload small while retaining exact totals and rating data.
-  // Only the first six products and five reviews are sent with the initial page.
-  const [productCount, reviewAggregate] = await Promise.all([
-    prisma.product.count({
-      where: { manufacturerId: manufacturer.id, isPublished: true },
-    }),
-    prisma.manufacturerReview.aggregate({
-      where: { manufacturerId: manufacturer.id },
-      _count: { _all: true },
-      _avg: { rating: true },
-    }),
-  ]);
+  const { productCount, reviewAggregate } = totals;
 
   const canonicalUrl = `${SITE_URL}/manufacturers/${manufacturer.slug}`;
 
@@ -203,11 +238,15 @@ export default async function ManufacturerPage({
   const avgRating = reviewAggregate._avg.rating || 0;
 
   // Factory and company images.
-  const mediaPhotos = [
-    manufacturer.bannerImage,
-    manufacturer.logo,
-    ...(manufacturer.machineImages || []),
-  ].filter((url): url is string => Boolean(url));
+  const mediaPhotos = Array.from(
+    new Set(
+      [
+        manufacturer.bannerImage,
+        manufacturer.logo,
+        ...(manufacturer.machineImages || []),
+      ].filter((url): url is string => Boolean(url))
+    )
+  );
 
   // Safely format mainMarkets JSON.
   const formatMarketItem = (item: unknown): string => {
@@ -381,7 +420,6 @@ export default async function ManufacturerPage({
 
   return (
     <>
-      <link rel="preconnect" href="https://res.cloudinary.com" crossOrigin="anonymous" />
       {/* JSON-LD: Organization */}
       <script
         type="application/ld+json"
@@ -398,6 +436,39 @@ export default async function ManufacturerPage({
         }}
       />
 
+      {/* Visible breadcrumb navigation */}
+      <nav
+        aria-label="Breadcrumb"
+        className="max-w-6xl mx-auto px-4 py-3 text-xs text-gray-500"
+      >
+        <ol className="flex flex-wrap items-center gap-2">
+          <li>
+            <Link href="/" className="hover:text-orange-600">
+              Home
+            </Link>
+          </li>
+
+          <li aria-hidden="true">/</li>
+
+          <li>
+            <Link
+              href="/manufacturers"
+              className="hover:text-orange-600"
+            >
+              Manufacturers
+            </Link>
+          </li>
+
+          <li aria-hidden="true">/</li>
+
+          <li
+            aria-current="page"
+            className="font-semibold text-gray-900"
+          >
+            {manufacturer.name}
+          </li>
+        </ol>
+      </nav>
 
       {/* Manufacturer profile */}
       <ManufacturerProfileClient

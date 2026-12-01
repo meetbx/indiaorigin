@@ -12,6 +12,7 @@ import {
   Heart,
   MessageSquare,
   BadgeCheck,
+  Phone,
   MapPin,
   Star,
   ShieldCheck,
@@ -109,6 +110,14 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
   });
 
   // Action Handlers
+
+  const handleCallNow = () => {
+  if (!manufacturer?.phone) return;
+  const cleanedPhone = String(manufacturer.phone).replace(/[^+\d]/g, "");
+  if (!cleanedPhone) return;
+  window.location.href = `tel:${cleanedPhone}`;
+};
+
   const handleChatNow = () => {
     if (typeof window !== "undefined" && (window as any).triggerAuthAction) {
       (window as any).triggerAuthAction(() => {
@@ -335,7 +344,7 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
               </div>
             </div>
 
-            {/* Favorite & Chat Buttons */}
+{/* Favorite, Call & Chat Buttons */}
             <div className="flex items-center gap-2 mt-2 sm:mt-0">
               <button
                 onClick={() => setIsFavorited(!isFavorited)}
@@ -349,7 +358,19 @@ const [reviewSuccess, setReviewSuccess] = useState<boolean>(false);
                 <Heart className={`w-5 h-5 ${isFavorited ? "fill-rose-600" : ""}`} />
               </button>
 
+              {manufacturer.phone && (
+                <button
+                  type="button"
+                  onClick={handleCallNow}
+                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 font-bold text-xs sm:text-sm text-emerald-800 hover:bg-emerald-100 transition flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <Phone className="w-4 h-4 text-emerald-600" />
+                  Call Now
+                </button>
+              )}
+
               <button
+                type="button"
                 onClick={handleChatNow}
                 className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl border border-gray-300 font-bold text-xs sm:text-sm text-gray-800 hover:bg-gray-50 transition flex items-center justify-center gap-2 shadow-sm"
               >

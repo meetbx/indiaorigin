@@ -7,6 +7,7 @@ import { executeProductSearch } from "@/lib/services/search.service";
 import SearchProductGridWrapper from "@/components/search/SearchProductGridWrapper";
 import { searchParamsSchema } from "@/lib/validations/search";
 import { Product } from "@/types/marketplace";
+import { authOptions } from "@/lib/auth";
 
 interface SearchProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -49,12 +50,22 @@ export default async function SearchPage({ searchParams }: SearchProps) {
     limit,
   } = filters;
 
-  const session = await getServerSession();
+const session = await getServerSession(authOptions);
   let userHistory: { id: string; query: string }[] = [];
 
-  if (session?.user?.email) {
+  const sessionUser = session?.user as
+    | { id?: string; email?: string | null; phone?: string | null }
+    | undefined;
+
+  if (sessionUser?.id || sessionUser?.email || sessionUser?.phone) {
+    const whereClause = sessionUser.id
+      ? { id: sessionUser.id }
+      : sessionUser.email
+        ? { email: sessionUser.email }
+        : { phone: sessionUser.phone! };
+
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: whereClause,
       select: {
         searchHistory: {
           orderBy: { createdAt: "desc" },
@@ -70,10 +81,10 @@ export default async function SearchPage({ searchParams }: SearchProps) {
 
   const recommendedTerms = [
     "virgin plastic",
-    "garage tiles",
+    "tiles",
     "vegetable chips",
     "lemon juice",
-    "xinfa pvc sg-5",
+    "Pvc pipes",
   ];
 
   const hasActiveFilters = Boolean(
@@ -153,24 +164,24 @@ const formattedProducts: Product[] = searchResult.products.map((p) => ({
     page: String(page + 1),
   });
 
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] text-gray-900 pb-20 max-w-7xl mx-auto shadow-2xl border-x border-gray-200">
+return (
+    <div className="min-h-screen bg-[#F8FAFC] text-gray-900 pb-20 md:pb-10 max-w-7xl mx-auto">
       {/* Mobile Sticky Header */}
-      <header className="bg-white p-3 sticky top-0 z-40 border-b border-gray-100 shadow-sm flex items-center gap-3">
+      <header className="bg-white p-3 sticky top-0 z-40 flex items-center gap-3">
         <Link href="/search" className="text-gray-700 hover:text-[#FF5500] flex-shrink-0 p-1">
           <ArrowLeft className="w-6 h-6" />
         </Link>
         <Link 
           href="/search"
-          className="flex-1 min-w-0 bg-gray-100 rounded-full flex items-center px-3.5 py-2 border border-gray-200 hover:bg-gray-200/80 transition cursor-pointer"
+          className="flex-1 min-w-0 bg-gray-100 rounded-full flex items-center px-3.5 py-2 hover:bg-gray-200/80 transition cursor-pointer"
         >
           <Search className="w-4 h-4 text-gray-400 mr-2 flex-shrink-0" />
           <span className="text-xs font-bold text-gray-800 truncate">{q || category || "All Products"}</span>
         </Link>
       </header>
 
-      {/* Horizontal Scrollable Filter Bar & Sorting */}
-      <div className="bg-white px-3 py-2.5 border-b border-gray-100 flex flex-col gap-2">
+{/* Horizontal Scrollable Filter Bar & Sorting */}
+      <div className="bg-white/80 px-3 py-2 flex flex-col gap-2">
         <div className="flex gap-2 overflow-x-auto hide-scrollbar text-xs items-center py-1">
           <Link
             href="/search"
@@ -216,8 +227,8 @@ const formattedProducts: Product[] = searchResult.products.map((p) => ({
                   <Link
                     key={s.value}
                     href={`/search?${sp.toString()}`}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition ${
-                      sort === s.value ? "bg-orange-50 border-orange-500 text-orange-700" : "bg-white border-slate-200 text-slate-600"
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition ${
+                      sort === s.value ? "bg-orange-50 text-orange-700 font-semibold" : "bg-gray-100 text-slate-600"
                     }`}
                   >
                     {s.label}
@@ -229,8 +240,8 @@ const formattedProducts: Product[] = searchResult.products.map((p) => ({
         </div>
       </div>
 
-      {/* Results Grid & Pagination Wrapper */}
-      <main className="p-3">
+{/* Results Grid & Pagination Wrapper */}
+      <main>
         <SearchProductGridWrapper
           products={formattedProducts}
           hasMore={hasMore}

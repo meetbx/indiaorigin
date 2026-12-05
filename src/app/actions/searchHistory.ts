@@ -1,34 +1,51 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth"; // Adapt if using a custom auth setup
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 
+async function getAuthenticatedUserId(): Promise<string | null> {
+  const session = await getServerSession(authOptions);
+  const sessionUser = session?.user as
+    | { id?: string; email?: string | null; phone?: string | null }
+    | undefined;
+
+  if (!sessionUser) return null;
+  if (sessionUser.id) return sessionUser.id;
+
+  if (sessionUser.email || sessionUser.phone) {
+    const user = await prisma.user.findUnique({
+      where: sessionUser.email
+        ? { email: sessionUser.email }
+        : { phone: sessionUser.phone! },
+      select: { id: true },
+    });
+    return user?.id ?? null;
+  }
+
+  return null;
+}
+
 export async function saveSearchQuery(query: string) {
-  if (!query || query.trim().length === 0) return;
-  
-  const session = await getServerSession();
-  if (!session?.user?.email) return;
+  const trimmed = query?.trim();
+  if (!trimmed) return;
 
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email },
-    select: { id: true },
-  });
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return;
 
-  if (!user) return;
-
-  // Prevent duplicate consecutive entries
+  // Prevent duplicate entries
   await prisma.searchHistory.deleteMany({
     where: {
-      userId: user.id,
-      query: query.trim(),
+      userId,
+      query: trimmed,
     },
   });
 
   await prisma.searchHistory.create({
     data: {
-      userId: user.id,
-      query: query.trim(),
+      userId,
+      query: trimmed,
     },
   });
 
@@ -36,29 +53,22 @@ export async function saveSearchQuery(query: string) {
 }
 
 export async function deleteSearchQuery(id: string) {
-  const session = await getServerSession();
-  if (!session?.user?.email) return;
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return;
 
-  await prisma.searchHistory.delete({
-    where: { id },
+  await prisma.searchHistory.deleteMany({
+    where: { id, userId },
   });
 
   revalidatePath("/search");
 }
 
 export async function clearAllSearchHistory() {
-  const session = await getServerSession();
-  if (!session?.user?.email) return;
-
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email },
-    select: { id: true },
-  });
-
-  if (!user) return;
+  const userId = await getAuthenticatedUserId();
+  if (!userId) return;
 
   await prisma.searchHistory.deleteMany({
-    where: { userId: user.id },
+    where: { userId },
   });
 
   revalidatePath("/search");

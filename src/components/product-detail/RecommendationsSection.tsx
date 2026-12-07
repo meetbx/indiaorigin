@@ -120,7 +120,8 @@ export default function RecommendationsSection({ productId, slug }: Recommendati
           {loading ? (
             <RecommendationSkeletonGrid />
           ) : (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          //  <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
               {similarProducts.map((prod) => (
                 <ProductCard key={prod.id} product={prod} />
               ))}
@@ -140,7 +141,8 @@ export default function RecommendationsSection({ productId, slug }: Recommendati
           {loading ? (
             <RecommendationSkeletonGrid />
           ) : (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+           // <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
               {altManufacturers.map((prod) => (
                 <ProductCard key={prod.id} product={prod} />
               ))}
@@ -201,9 +203,12 @@ function ProductCard({ product }: { product: RecommendedProduct }) {
   };
 
   return (
-    <Link href={`/products/${product.slug}`} className="flex-shrink-0 w-32 group flex flex-col justify-between">
+    <Link
+  href={`/products/${product.slug}`}
+  className="flex-shrink-0 w-32 lg:w-auto group flex flex-col justify-between"
+>
       <div>
-        <div className="w-32 h-32 bg-slate-100 rounded-xl mb-2 relative overflow-hidden flex items-center justify-center border border-slate-200/60">
+        <div className="w-32 h-32 lg:w-full lg:aspect-square lg:h-auto bg-slate-100 rounded-xl mb-2 relative overflow-hidden flex items-center justify-center border border-slate-200/60">
           {!imgError ? (
 <Image
               src={primaryImage}
@@ -248,7 +253,8 @@ function ProductCard({ product }: { product: RecommendedProduct }) {
 
 function RecommendationSkeletonGrid() {
   return (
-    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+   // <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+   <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
       {Array.from({ length: 4 }).map((_, idx) => (
         <div key={idx} className="flex-shrink-0 w-32 animate-pulse">
           <div className="w-32 h-32 bg-slate-200 rounded-xl mb-2" />

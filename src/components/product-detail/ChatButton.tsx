@@ -33,12 +33,12 @@ export default function ChatButton({ productSlug, manufacturerId, productId }: C
     );
   };
 
-  return (
-    <button 
+return (
+    <button
       type="button"
       onClick={handleChatClick}
       disabled={loading}
-      className="btn-chat-target w-full h-11 rounded-full flex items-center justify-center gap-2 text-sm font-medium transition-all cursor-pointer disabled:opacity-70"
+      className="btn-chat-target w-full h-11 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-900 flex items-center justify-center gap-2 text-sm font-medium transition-all cursor-pointer disabled:opacity-70"
     >
       <MessageSquareMore className="w-4.5 h-4.5 stroke-[1.8] text-slate-800" />
       <span>{loading ? "Opening..." : isAuthenticated ? "Chat" : "Chat now"}</span>

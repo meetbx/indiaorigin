@@ -1,4 +1,3 @@
-
 import { prisma } from "@/lib/prisma";
 import type { Product } from "@/types/marketplace";
 import HomePageClient from "./HomePageClient";
@@ -185,4 +184,3 @@ export default async function HomePage() {
 
   
 }
-

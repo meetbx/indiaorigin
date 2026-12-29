@@ -158,9 +158,12 @@ model Product {
   manufacturer          Manufacturer      @relation(fields: [manufacturerId], references: [id])
   ProductReview         ProductReview[]
   wishlists             Wishlist[]
+  sortNo                Int               @default(9999) @map("sort_no")
+
 
   @@index([manufacturerId])
   @@index([categoryId])
+  @@index([isPublished, sortNo])
   @@index([description(ops: raw("gin_trgm_ops"))], map: "Product_description_trgm_idx", type: Gin)
   @@index([isPublished])
   @@index([name(ops: raw("gin_trgm_ops"))], map: "Product_name_trgm_idx", type: Gin)

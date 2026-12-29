@@ -36,9 +36,10 @@ const homeProductsCache = new Map<string, HomeProductsCacheEntry>();
 const HOME_CACHE_TTL_MS = 2 * 60 * 1000;
 
 const homeCacheKey = (search: string, category: string) =>
-  `indiaorigin:home-products:v1:${encodeURIComponent(
+  `indiaorigin:home-products:v2:${encodeURIComponent(
     search.trim()
   )}:${encodeURIComponent(category || "all")}`;
+
 
 function readHomeCache(key: string): HomeProductsCacheEntry | null {
   const inMemory = homeProductsCache.get(key);

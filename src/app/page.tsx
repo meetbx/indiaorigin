@@ -59,9 +59,11 @@ export default async function HomePage() {
       },
       take: 13,
       orderBy: [
-        { updatedAt: "desc" },
-        { id: "desc" },
-      ],
+         { sortNo: "asc" },
+         { updatedAt: "desc" },
+         { id: "desc" },
+       ],
+
       select: {
         id: true,
         name: true,

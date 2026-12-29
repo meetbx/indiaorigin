@@ -25,6 +25,8 @@ const createProductSchema = z.object({
     maxQuantity: z.number().int().positive().nullable(),
     unitPrice: z.number().positive(),
   })).optional(),
+  sortNo: z.number().int().min(0).optional(),
+
 });
 
 export async function GET(request: NextRequest) {
@@ -148,9 +150,11 @@ export async function GET(request: NextRequest) {
                 { id: "desc" },
               ]
             : [
+                { sortNo: "asc" },
                 { updatedAt: "desc" },
                 { id: "desc" },
               ],
+
         include: {
           category: {
             select: {

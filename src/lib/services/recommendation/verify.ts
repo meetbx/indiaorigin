@@ -35,6 +35,8 @@ function runVerification() {
     shippingPorts: [],
     isPublished: true,
     productDetails: [],
+    sortNo: 0,
+
   };
 
   const candidates: ProductWithRelations[] = [

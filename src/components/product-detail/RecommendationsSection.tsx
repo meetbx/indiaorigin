@@ -78,8 +78,8 @@ export default function RecommendationsSection({ productId, slug }: Recommendati
 
         if (isMounted) {
           setSimilarProducts(fetchedSimilar);
-          
-          // Deduplication: Filter out any product from alternative manufacturers 
+
+          // Deduplication: Filter out any product from alternative manufacturers
           // that is already present in the similar products list to prevent repetition.
           const similarIds = new Set(fetchedSimilar.map((p) => p.id));
           const uniqueAlt = fetchedAlt.filter((p) => !similarIds.has(p.id));
@@ -120,8 +120,7 @@ export default function RecommendationsSection({ productId, slug }: Recommendati
           {loading ? (
             <RecommendationSkeletonGrid />
           ) : (
-          //  <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
               {similarProducts.map((prod) => (
                 <ProductCard key={prod.id} product={prod} />
               ))}
@@ -141,8 +140,7 @@ export default function RecommendationsSection({ productId, slug }: Recommendati
           {loading ? (
             <RecommendationSkeletonGrid />
           ) : (
-           // <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
               {altManufacturers.map((prod) => (
                 <ProductCard key={prod.id} product={prod} />
               ))}
@@ -156,8 +154,21 @@ export default function RecommendationsSection({ productId, slug }: Recommendati
 
 function ProductCard({ product }: { product: RecommendedProduct }) {
   const [imgError, setImgError] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
   const rawImage = product.images?.[0] || '/placeholder-product.png';
-  const primaryImage = getOptimizedCloudinaryUrl(rawImage, "f_auto,q_auto,c_limit,w_400");
+  const isCloudinary = rawImage.includes('res.cloudinary.com');
+  const primaryImage = isDesktop
+    ? getOptimizedCloudinaryUrl(rawImage, 'f_auto,q_auto,c_limit,w_800')
+    : getOptimizedCloudinaryUrl(rawImage, 'f_auto,q_auto,c_limit,w_400');
 
   const validMin = typeof product.minPrice === 'number' && Number.isFinite(product.minPrice) && product.minPrice > 0;
   const validMax = typeof product.maxPrice === 'number' && Number.isFinite(product.maxPrice) && product.maxPrice > product.minPrice;
@@ -204,17 +215,18 @@ function ProductCard({ product }: { product: RecommendedProduct }) {
 
   return (
     <Link
-  href={`/products/${product.slug}`}
-  className="flex-shrink-0 w-32 lg:w-auto group flex flex-col justify-between"
->
+      href={`/products/${product.slug}`}
+      className="flex-shrink-0 w-32 lg:w-auto group flex flex-col justify-between"
+    >
       <div>
         <div className="w-32 h-32 lg:w-full lg:aspect-square lg:h-auto bg-slate-100 rounded-xl mb-2 relative overflow-hidden flex items-center justify-center border border-slate-200/60">
           {!imgError ? (
-<Image
+            <Image
               src={primaryImage}
               alt={product.name || 'Product'}
               fill
-              sizes="(max-width: 768px) 128px, 128px"
+              sizes="(max-width: 1023px) 128px, 320px"
+              unoptimized={isDesktop && isCloudinary}
               loading="lazy"
               className="object-cover group-hover:scale-105 transition duration-300"
               onError={() => setImgError(true)}
@@ -227,7 +239,7 @@ function ProductCard({ product }: { product: RecommendedProduct }) {
           )}
           {renderBadge()}
         </div>
-        
+
         {/* Product Title / Small Description */}
         <h4 className="text-[11px] font-medium text-slate-800 line-clamp-2 leading-tight mb-1 group-hover:text-orange-600 transition-colors">
           {product.name}
@@ -253,8 +265,7 @@ function ProductCard({ product }: { product: RecommendedProduct }) {
 
 function RecommendationSkeletonGrid() {
   return (
-   // <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-   <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
+    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 lg:grid lg:grid-cols-4 lg:gap-4 lg:overflow-visible lg:pb-0">
       {Array.from({ length: 4 }).map((_, idx) => (
         <div key={idx} className="flex-shrink-0 w-32 animate-pulse">
           <div className="w-32 h-32 bg-slate-200 rounded-xl mb-2" />
@@ -266,3 +277,4 @@ function RecommendationSkeletonGrid() {
     </div>
   );
 }
+

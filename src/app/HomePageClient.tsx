@@ -257,9 +257,50 @@ export default function HomePageClient({
     [searchQuery, selectedCategory]
   );
 
-  // Always fetch page 1 on initial mount and when filters change.
-  // Cache is displayed first when available.
+  // Remember the previous filters so we can distinguish a real filter
+  // change from the initial mount / a return to this page.
+  const prevFiltersRef = useRef({
+    search: searchQuery,
+    category: selectedCategory,
+  });
+
   useEffect(() => {
+    const previousFilters = prevFiltersRef.current;
+    const filtersChanged =
+      previousFilters.search !== searchQuery ||
+      previousFilters.category !== selectedCategory;
+
+    prevFiltersRef.current = {
+      search: searchQuery,
+      category: selectedCategory,
+    };
+
+    const cacheKey = homeCacheKey(searchQuery, selectedCategory);
+    const cached = readHomeCache(cacheKey);
+
+    // On an initial mount or a Back return, reuse an existing cache entry.
+    // Hydrate React state from the cache without making another API request.
+    if (!filtersChanged && cached) {
+      productsRef.current = cached.data;
+      setProducts(cached.data);
+      setHasMore(cached.hasMore);
+      setPage(cached.page);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    // The default homepage already has server-rendered products.
+    // Use them instead of immediately requesting the same first page again.
+    const isDefaultView =
+      searchQuery.trim() === "" && selectedCategory === "all";
+
+    if (!filtersChanged && isDefaultView && productsRef.current.length > 0) {
+      setIsLoading(false);
+      return;
+    }
+
+    // Fetch on actual search/category changes, or when there is no data yet.
     const controller = new AbortController();
 
     void fetchProducts(true, 1, controller.signal);
@@ -267,22 +308,7 @@ export default function HomePageClient({
     return () => {
       controller.abort();
     };
-  }, [fetchProducts]);
-
-  // Refresh page 1 when the user returns using browser Back/Forward.
-  useEffect(() => {
-    const handlePopState = () => {
-      if (window.location.pathname === "/") {
-        void fetchProducts(true, 1);
-      }
-    };
-
-    window.addEventListener("popstate", handlePopState);
-
-    return () => {
-      window.removeEventListener("popstate", handlePopState);
-    };
-  }, [fetchProducts]);
+  }, [searchQuery, selectedCategory, fetchProducts]);
 
   const handleSearchSubmit = (event: React.FormEvent) => {
     event.preventDefault();

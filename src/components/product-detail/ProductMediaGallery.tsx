@@ -137,15 +137,16 @@ export default function ProductMediaGallery({
               const optimizedSrc = getOptimizedCloudinaryUrl(imgUrl, "f_auto,q_auto,c_limit,w_1000");
               
               return (
-                <div
-                  key={`${imgUrl}-${index}`}
-                  className="w-full h-full flex-shrink-0 snap-start snap-always relative"
-                >
-<Image
+              <div
+                key={`${imgUrl}-${index}`}
+                className="w-full h-full flex-shrink-0 snap-start snap-always relative bg-slate-50/70 p-3"
+              >
+                <div className="relative w-full h-full">
+                  <Image
                     src={optimizedSrc}
                     alt={`${productName} - Image ${index + 1}`}
                     fill
-                    className="object-cover select-none"
+                    className="object-contain select-none"
                     priority={index === 0}
                     {...(index === 0 ? { fetchPriority: "high" } : {})}
                     sizes="(max-width: 768px) 100vw, 448px"
@@ -154,6 +155,8 @@ export default function ProductMediaGallery({
                     }}
                   />
                 </div>
+              </div>
+
               );
             })}
           </div>

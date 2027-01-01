@@ -27,7 +27,6 @@ import SupplierMarketsSection from "@/components/product-detail/SupplierMarketsS
 import KeyAttributesSection from "@/components/product-detail/KeyAttributesSection";
 import { ProductDetailsRenderer } from "@/components/product-detail/ProductDetailsRenderer";
 import ProductHeaderMenu from "@/components/product-detail/ProductHeaderMenu";
-import ProductDetailsAccordion from "@/components/product-detail/ProductDetailsAccordion";
 
 import dynamic from "next/dynamic";
 
@@ -649,11 +648,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
                 />
               </div>
 
-                {productBlocks.length > 0 && (
-                <Suspense fallback={<div className="h-20 bg-white animate-pulse rounded-2xl" />}>
-                  <ProductDetailsAccordion blocks={productBlocks} defaultOpen={false} />
-                </Suspense>
-              )}
+
             </div>
 
             <div className="col-span-7 space-y-4">
@@ -759,7 +754,9 @@ export default async function ProductDetailPage({ params }: PageProps) {
                         ? { state: data.supplier.location, country: "" }
                         : data.supplier.location ?? undefined,
                   }}
+
                 />
+                
               </div>
 
               <div className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-2xs">
@@ -768,11 +765,25 @@ export default async function ProductDetailPage({ params }: PageProps) {
             </div>
           </div>
 
-          <div className="mt-8">
+                    <div className="mt-8">
             <Suspense fallback={<div className="h-48 bg-white animate-pulse rounded-2xl" />}>
               <RecommendationsSection productId={rawProduct.id} slug={canonicalSlug} />
             </Suspense>
           </div>
+
+          {productBlocks.length > 0 && (
+            <section
+              aria-label="Product details"
+              className="mt-6 rounded-2xl border border-slate-200/70 bg-white p-6 shadow-2xs"
+            >
+              <h2 className="font-bold text-slate-900 text-xs uppercase tracking-wider mb-4">
+                Product details
+              </h2>
+              <Suspense fallback={<div className="h-32 bg-slate-50 animate-pulse rounded-xl" />}>
+                <ProductDetailsRenderer blocks={productBlocks} variant="desktop" />
+              </Suspense>
+            </section>
+          )}
         </main>
       </div>
     </>
